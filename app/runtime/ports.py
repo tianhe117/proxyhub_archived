@@ -1,3 +1,5 @@
+import ctypes
+import os
 import socket
 from pathlib import Path
 
@@ -43,19 +45,19 @@ class Allocator:
         raise Problem("内部端口已耗尽", 503, "ports_exhausted")
 
 
-def owned(pid):
+def owned(pid, descriptors=None):
     """Compare actual kernel socket inodes, including Go dual-stack wildcard binds."""
     base = Path("/proc") / str(pid)
     found = set()
     try:
-        inodes = set()
+        inodes = {}
         for fd in (base / "fd").iterdir():
             try:
                 link = str(fd.readlink())
             except FileNotFoundError:
                 continue
             if link.startswith("socket:["):
-                inodes.add(link[8:-1])
+                inodes[link[8:-1]] = int(fd.name)
         for name in ("tcp", "tcp6", "udp", "udp6"):
             path = base / "net" / name
             if not path.exists():
@@ -67,7 +69,39 @@ def owned(pid):
                 host, port = cols[1].split(":")
                 addr = {"0100007F": LOOP, "00000000": ANY, "0" * 32: ANY}.get(host)
                 if addr:
-                    found.add((addr, int(port, 16), name[:3]))
+                    endpoint = addr, int(port, 16), name[:3]
+                    found.add(endpoint)
+                    if descriptors is not None:
+                        descriptors[endpoint] = inodes[cols[9]]
     except OSError:
         return set()
     return found
+
+
+def hold_listeners(pid, required):
+    """Keep our child Provider's listeners bound until Gateway isolation completes."""
+    held = []
+    try:
+        duplicate = ctypes.CDLL(None, use_errno=True).pidfd_getfd
+        handle = os.pidfd_open(pid)
+        try:
+            descriptors = {}
+            owned(pid, descriptors)
+            for host, port, proto in required:
+                fd = duplicate(handle, descriptors[host, port, proto], 0)
+                if fd < 0:
+                    raise OSError
+                sock = socket.socket(fileno=fd)
+                held.append(sock)
+                expected = socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
+                if sock.getsockname() != (host, port) or sock.type != expected:
+                    raise OSError
+                if proto == "tcp" and not sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN):
+                    raise OSError
+        finally:
+            os.close(handle)
+    except (AttributeError, KeyError, OSError):
+        for sock in held:
+            sock.close()
+        return []
+    return held

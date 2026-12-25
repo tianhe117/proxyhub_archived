@@ -113,8 +113,8 @@ function dashboard() {
   $("#page").innerHTML = `<section class="hero ${d.service_enabled ? "" : "off"}"><div>
     <div class="heroTitle"><span class="light"></span>${titles[d.service_state]}</div>
     <div class="metrics"><span>Mihomo ${esc(d.core.version || "未安装")}</span><span>Provider <b>${d.providers.running} / ${d.providers.total}</b></span><span>Gateway <b>${d.gateways.running}</b></span></div></div>
-    <div class="actions">${btn("service", d.service_enabled ? "停止服务" : "启动服务", d.service_enabled ? "stop" : "start")}${d.auto_interval ? btn("disconnect", "断开全部连接") : ""}</div></section>
-    ${!d.core.installed ? hint('请预装 Mihomo 后重启应用。<a href="/settings#core">前往内核管理 →</a>') : ""}
+    <div class="actions">${btn("service", d.service_enabled ? "停止服务" : "启动服务", d.service_enabled ? "stop" : "start")}${d.core.managed && d.core.installed ? btn("service", "Restart All", "restart-all") : ""}${d.auto_interval ? btn("disconnect", "断开全部连接") : ""}</div></section>
+    ${!d.core.installed ? hint('请先安装 Mihomo。<a href="/settings#core">前往内核管理 →</a>') : ""}
     ${d.errors.map((e) => hint(esc(e))).join("")}
     ${mobile.matches ? "" : `<div class="stats">${stats.map(([k, name, desc]) => `<a href="/${k}" class="panel stat"><span>${name}</span><strong>${s[k].total}</strong><small>${desc}</small></a>`).join("")}</div>`}
     <section class="panel">${title("路由概览", d.routes.length, mobile.matches ? "" : '<a href="/routes">管理路由 →</a>')}${overview()}</section>`
@@ -139,6 +139,7 @@ actions.service = async (action) => {
     const t = await api(path, "POST", {}, token)
     const result = await waitTask(t.task_id)
     if (result.status !== "success") return result.message || result.errors.map((e) => e.message || e).join("、")
+    if (action === "restart-all") return result.message
     if (action === "disconnect-all") return "已断开全部连接"
     return action === "stop" ? "服务已停止" : "服务已开启"
   }
@@ -147,7 +148,7 @@ actions.service = async (action) => {
     refresh()
   } else {
     const scope = await impact("POST", path)
-    const title = action === "stop" ? "停止服务" : "断开全部连接"
+    const title = action === "restart-all" ? "Restart All" : action === "stop" ? "停止服务" : "断开全部连接"
     confirmAction(title, scope.message, () => run(scope.confirmation), title)
   }
 }

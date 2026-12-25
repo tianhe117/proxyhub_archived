@@ -60,7 +60,11 @@ async def account(body: Account, request: Request, response: Response):
 
 @router.get("/core")
 async def core(request: Request):
-    return request.app.state.hub.core
+    h = request.app.state.hub
+    actions = ["upgrade"] if h.core["installed"] else ["install"]
+    if h.core["previous_version"]:
+        actions.append("downgrade")
+    return dict(**h.core, task_id=h.core_task, actions=[] if h.core_task else actions)
 
 
 @router.get("/settings")
@@ -74,7 +78,7 @@ async def settings(request: Request):
         auto_interval=INTERVAL,
         health=h.health,
         defaults=Health(),
-        core=h.core,
+        core=await core(request),
         username=h.username,
     )
 

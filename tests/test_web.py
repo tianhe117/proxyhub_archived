@@ -604,3 +604,33 @@ def test_mobile_auto(peers, probes, browser):
     submit(p)
     expect(p.locator("tr[aria-current]")).to_contain_text("默认")
     expect(p.locator("tr[aria-current]")).to_contain_text("#3")
+
+
+def test_core_management(releases, browser):
+    p = browser(390)
+    signin(p)
+    p.click('a[href="/settings#core"]')
+
+    def click(action, tag, cancel=False):
+        p.click(f'button[data-id="{action}"]')
+        expect(p.locator("dialog")).to_contain_text(tag)
+        if cancel:
+            p.click("dialog footer [data-act=close]")
+        else:
+            p.click("dialog button.primary")
+        expect(p.locator("dialog")).not_to_be_visible(timeout=15000)
+
+    click("install", "v1.19.35", True)
+    click("install", "v1.19.35")
+    expect(p.locator("button:disabled")).to_have_text("降级")
+    releases.pop("v1.19.35")
+    click("upgrade", "v1.19.36")
+    expect(p.locator("dl")).to_contain_text("v1.19.36")
+    click("downgrade", "v1.19.35", True)
+    click("downgrade", "v1.19.35")
+    expect(p.locator("button:disabled")).to_have_text("降级")
+    p.goto("/dashboard")
+    click("restart-all", "Provider", True)
+    click("restart-all", "Provider")
+    expect(p.locator("#toast")).to_contain_text("v1.19.35")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")

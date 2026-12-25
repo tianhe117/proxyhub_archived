@@ -207,3 +207,32 @@ def feed(peers, probes):
         finally:
             s.resume.set()
             s.shutdown()
+
+
+@pytest.fixture
+def releases(tmp_path, monkeypatch):
+    """Replay local release archives without allowing downloads in the test network."""
+    import gzip
+
+    from app.runtime import core as manager
+
+    if not os.getenv("MIHOMO_OLD") or not os.getenv("MIHOMO"):
+        pytest.skip("设置 MIHOMO_OLD、MIHOMO")
+    assert socket.if_nameindex() == [(1, "lo")]
+    paths = {}
+    for tag, env in [("v1.19.35", "MIHOMO_OLD"), ("v1.19.36", "MIHOMO")]:
+        path = tmp_path / (tag + ".gz")
+        with open(os.environ[env], "rb") as src, gzip.open(path, "wb", compresslevel=1) as out:
+            shutil.copyfileobj(src, out)
+        paths[tag] = path
+
+    async def release(requested):
+        tag = requested or next(iter(paths))
+        return tag, tag, manager.digest(paths[tag])
+
+    async def download(url, dest):
+        shutil.copyfile(paths[url], dest)
+
+    monkeypatch.setattr(manager, "release", release)
+    monkeypatch.setattr(manager, "download", download)
+    return paths

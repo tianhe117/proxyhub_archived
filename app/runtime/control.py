@@ -6,7 +6,8 @@ import httpx
 
 from ..models import Problem
 from ..services.auto import align
-from .mihomo import Gateway, Instance, gateway, pooled_gateway, provider, reclaim, version
+from . import core
+from .mihomo import Gateway, Instance, check_config, gateway, pooled_gateway, provider, reclaim
 from .ports import LOOP, Allocator, can_bind, owned
 
 
@@ -27,17 +28,15 @@ class Runtime:
         self.enabled = True
         self.epoch = 0
         self.watchers = set()
+        self.recovery = set()
 
     async def open(self):
         await asyncio.to_thread(reclaim, self.root)
         self.http = httpx.AsyncClient(trust_env=False, timeout=1)
-        v = await version(self.binary)
-        self.h.core.update(
-            installed=bool(v),
-            version=v,
-            previous_version=await version(self.binary.with_name("mihomo.previous")),
-        )
-        if v:
+        if await asyncio.to_thread(core.recover, self.binary.parent):
+            self.h.events.write("core", "检测到中断的替换，已还原内核文件")
+        await core.identify(self)
+        if self.h.core["installed"]:
             for key in self.h.net.nodes:
                 self.mapping[key] = self.ports.take()
             await self.service(True, startup=True)
@@ -60,17 +59,97 @@ class Runtime:
         async with self.h.lock:
             if self.live.get(inst.key) is not inst:
                 return
-            await self.stop(inst.key)
-            self.errors[inst.key] = inst.name + " 意外退出"
-            self.h.events.write("instance", self.errors[inst.key], True)
             if inst.key <= 0:
                 await self.isolate(False, {inst.key})
+            await self.stop(inst.key)
+            self.recovery.add(inst.key)
+            self.errors[inst.key] = inst.name + " 意外退出，等待守护恢复"
+            self.h.events.write("instance", self.errors[inst.key], True)
 
     async def monitor(self):
         while True:
             await asyncio.sleep(self.h.config.supervisor.interval)
             async with self.h.lock:
+                await self.recover_once()
                 await self.observe()
+
+    async def recover_once(self):
+        if not self.recovery:
+            return
+        plans = self.plans(self.h.net)
+        for key in sorted(self.recovery):
+            self.recovery.discard(key)
+            if key not in plans or key in self.live:
+                continue
+            await self.launch(key, plans[key])
+            failed = key not in self.live
+            name = f"Gateway #{key}" if key > 0 else f"Provider {-key or 'self'}"
+            if failed:
+                self.errors[key] = name + " 自动恢复失败，已停止重试 · " + self.errors[key]
+            self.h.events.write(
+                "instance", self.errors[key] if failed else name + " 自动恢复成功", failed
+            )
+
+    async def preflight_all(self, binary):
+        # First install may have persisted nodes but no runtime port allocation.
+        allocated = []
+        try:
+            for nid in self.h.net.nodes.keys() - self.mapping.keys():
+                self.mapping[nid] = self.ports.take()
+                allocated.append(nid)
+            for cfg in self.plans(self.h.net, installed=True).values():
+                await check_config(self, cfg, binary)
+        except BaseException:
+            for nid in allocated:
+                self.ports.reserved.discard(self.mapping.pop(nid))
+            raise
+
+    async def restart(self, data, swap=None):
+        if not swap:
+            if not self.h.core["installed"]:
+                raise Problem("请先安装 Mihomo")
+            data["stage"] = "检查"
+            await self.preflight_all(self.binary)
+        failure = ""
+        self.epoch += 1
+        data["stage"] = "停止"
+        try:
+            for key in sorted(self.live, reverse=True):
+                await self.stop(key)
+            self.recovery.clear()
+            self.errors.clear()
+            if swap:
+                data["stage"] = "替换"
+                await swap()
+        except (Problem, OSError, TimeoutError, RuntimeError) as exc:
+            failure = str(exc) if isinstance(exc, Problem) else data["stage"] + "失败"
+            if (self.binary.parent / ".rollback").exists():
+                self.h.core.update(installed=False, version=None, previous_version=None)
+                self.errors["core"] = "内核文件无法确认，请停止应用并检查恢复记录"
+        data["stage"] = "恢复"
+        result = await self.service(self.enabled, startup=True)
+        result.update(
+            core=self.h.core.copy(),
+            providers=sum(k <= 0 for k in self.live),
+            instances=sorted(self.live),
+        )
+        if failure:
+            result["status"] = "failed"
+        result["message"] = " · ".join(
+            filter(
+                None,
+                [
+                    failure,
+                    "Mihomo " + (self.h.core["version"] or "未安装"),
+                    "Provider %d / Gateway %d" % (result["providers"], result["gateways"]),
+                    *result["errors"],
+                ],
+            )
+        )
+        self.h.events.write(
+            "system", "Restart All · " + result["message"], result["status"] != "success"
+        )
+        return result
 
     async def observe(self):
         for key, inst in self.live.items():
@@ -97,9 +176,11 @@ class Runtime:
             else:
                 self.errors.pop("resume", None)
 
-    def plans(self, net):
+    def plans(self, net, installed=None):
+        if installed is None:
+            installed = self.h.core["installed"]
         configs = {}
-        if net.nodes and self.h.core["installed"]:
+        if net.nodes and installed:
             groups = {}
             for nid, node in net.nodes.items():
                 groups.setdefault(provider_key(node), {})[nid] = node
@@ -110,7 +191,7 @@ class Runtime:
             inputs = net.bindings(key)
             if self.enabled and inputs and o["type"] == "DIRECT":
                 configs[key] = gateway(inputs)
-            elif self.enabled and inputs and o["node_ids"] and self.h.core["installed"]:
+            elif self.enabled and inputs and o["node_ids"] and installed:
                 configs[key] = pooled_gateway(
                     inputs, o["node_ids"], o["default_node_id"], self.mapping
                 )
@@ -151,6 +232,7 @@ class Runtime:
         except BaseException:
             await inst.stop()
             raise
+        self.recovery.discard(key)
         self.live[key] = inst
         if key > 0:
             align(self.h, inst)
@@ -161,6 +243,7 @@ class Runtime:
         self.h.events.write("instance", inst.name + " 已启动")
 
     async def stop(self, key):
+        self.recovery.discard(key)
         inst = self.live.get(key)
         if inst:
             await inst.stop()
@@ -174,18 +257,19 @@ class Runtime:
             await self.start(prepared or await self.prepare(key, cfg))
         except (Problem, OSError, TimeoutError) as exc:
             reason = str(exc) if isinstance(exc, Problem) else "实例启动失败"
-            self.errors[key] = reason
             name = f"Gateway #{key}" if key > 0 else f"Provider {-key or 'self'}"
-            self.h.events.write("instance", f"{name} {reason}", True)
+            self.errors[key] = f"{name} {reason}"
+            self.h.events.write("instance", self.errors[key], True)
 
     async def service(self, enabled, startup=False):
         self.enabled = enabled
         self.epoch += 1
-        if enabled and self.h.core["installed"]:
+        if (enabled or startup) and self.h.core["installed"]:
             for key, cfg in self.plans(self.h.net).items():
                 if (key > 0 or startup) and key not in self.live:
                     await self.launch(key, cfg)
         if not enabled:
+            self.recovery = {k for k in self.recovery if k <= 0}
             for key in list(self.live):
                 if key > 0:
                     await self.stop(key)
@@ -321,7 +405,7 @@ class Runtime:
 
     async def validate_node(self, node):
         if not self.h.core["installed"]:
-            raise Problem("请先预装 Mihomo 并重启应用", 503, "no_core")
+            raise Problem("请先安装 Mihomo", 503, "no_core")
         port = self.ports.take()
         try:
             inst = Instance(self, 0, provider({1: node}, {1: port}))

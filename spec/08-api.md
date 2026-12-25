@@ -1,6 +1,6 @@
 # 08 Web 管理接口
 
-本章定义同源接口。A～E 已实现第 2～5 节、服务 start、stop、disconnect-all 和 GET /core。其余接口按 00 后续批次执行。页面行为见 [02](02-frontend-requirements.md)，变更及选路规则见 [07](07-business-services.md)。示例 ID 和时间仅用于说明。
+本章定义同源接口。A～F 实现如下接口。页面行为见 [02](02-frontend-requirements.md)，变更及选路规则见 [07](07-business-services.md)。示例 ID 和时间仅用于说明。
 
 ## 1. 公共约定
 
@@ -31,7 +31,7 @@ dashboard 额外返回 inbounds、outbounds、nodes、subscriptions 脱敏快照
 
 - dashboard 增加 auto_interval，固定 5。出站含 failure_count、failure_threshold、all_failed 和 switch_warning。阻断或未确认时 current_node_id 为空。自动选路不写 default_node_id。health.source 取 manual、scheduled 或 null。
 - PUT /settings/health 要求完整八项，返回 cleared 和 reset_outbound_ids。AUTO 的 selection 及仅改保底的 members 仅更新保存值。PATCH 转换预检失败保留原状态，重启失败返回 HTTP 200、status=partial、saved=true、listening=false、item 和 message。
-- POST /service/disconnect-all 先按同一路径请求影响确认。任务返回 gateways、service_enabled 和 errors，失败项包含 outbound_id、message。部分失败时 status=partial。restart-all 尚未实现。
+- POST /service/disconnect-all 先按同一路径请求影响确认。任务返回 gateways、service_enabled 和 errors，失败项包含 outbound_id、message。部分失败时 status=partial。restart-all 同样先确认，返回 providers、gateways、instances（正数为 Gateway，自建为 0，订阅为负 ID）及 core。
 
 ## 2. A 批 · 账号、设置与日志
 
@@ -155,3 +155,5 @@ DIRECT 只读。MANUAL 切换前 /impact 返回目标和所有受影响入站。
 | POST /core/{action} | install、upgrade、downgrade。安装或升级可指定 target_version，省略时解析发布目标。降级限唯一上一版。确认时固定目标及影响，202 返回任务 ID |
 
 内核任务按下载、检查、停止、替换、恢复阶段报告进度。无上一版禁用降级。替换成功但恢复不完整时返回 partial、实际版本和失败对象。无内核时同步、需内核校验的保存和检测返回明确原因，页面仍允许维护其他配置。日志下载、任务查询和所有管理读取均检查会话。
+
+版本操作先向 POST /impact 提交 method=POST、path=/core/install、/core/upgrade 或 /core/downgrade 和对应 body。可选 target_version 格式如 v1.19.36。返回 affected.target_version，确认凭据同时固定下载目标和摘要。原样提交 body 并携带 X-Confirmation。任务运行时 GET /core 的 actions 为空，task_id 可继续轮询，结束后为 null。下载期间状态变化会在停实例前拒绝过期操作。任务失败通过 result.message 提示，替换完成后检查 result.core 与 errors。

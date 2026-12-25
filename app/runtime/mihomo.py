@@ -13,7 +13,7 @@ import httpx
 import yaml
 
 from ..models import Problem
-from .ports import ANY, LOOP, owned
+from .ports import ANY, LOOP, hold_listeners, owned
 
 
 def listener(i):
@@ -146,10 +146,10 @@ def write_config(folder, config):
     return ["-d", str(folder), "-f", str(path)]
 
 
-async def check_config(rt, config):
+async def check_config(rt, config, binary=None):
     with tempfile.TemporaryDirectory(dir=rt.root / "runtime") as tmp:
         args = await asyncio.to_thread(write_config, Path(tmp), config)
-        await command(rt.binary, "-t", *args)
+        await command(binary or rt.binary, "-t", *args)
 
 
 async def preflight(rt, env, items):
@@ -184,6 +184,7 @@ class Instance:
             for proto in ["tcp", "udp"] if li.get("udp") else ["tcp"]:
                 self.expected[li["listen"], li["port"], proto] = li["name"]
         self.proc = None
+        self.held = []
         self.sockets = set()
         self.current = None
         self.unknown = False
@@ -239,6 +240,15 @@ class Instance:
         while True:
             try:
                 await self.inspect()
+                if self.key <= 0:
+                    endpoints = [ep for ep in self.expected if ep[1] != self.port]
+                    self.held = hold_listeners(self.proc.pid, endpoints)
+                    if not self.held:
+                        self.rt.h.events.write(
+                            "instance",
+                            self.name + " 系统不支持保留监听，退出至阻断期间存在端口接管风险",
+                            True,
+                        )
                 return
             except Problem:
                 if not self.alive or time.monotonic() > end:
@@ -254,6 +264,9 @@ class Instance:
             except asyncio.TimeoutError:
                 self.proc.kill()
                 await asyncio.wait_for(self.proc.wait(), 3)
+        for sock in self.held:
+            sock.close()
+        self.held.clear()
         if self.proc:
             (self.folder / "process.json").unlink(missing_ok=True)
             (self.folder / "config.yaml").unlink(missing_ok=True)

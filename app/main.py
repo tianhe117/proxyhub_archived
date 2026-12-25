@@ -42,7 +42,8 @@ class Hub:
         self.events = Events(root / "logs")
         self.lock = asyncio.Lock()
         self.revision = secrets.randbits(44)
-        self.core = dict(installed=False, version=None, previous_version=None)
+        self.core_task = None
+        self.core = dict(managed=True, installed=False, version=None, previous_version=None)
         self.results = {}
         self.checks = Checks(self)
         self.net = Network(db)
@@ -69,6 +70,10 @@ def create_app(hub):
         try:
             yield
         finally:
+            if hub.core_task:
+                data, job = hub.tasks[hub.core_task]
+                if data["stage"] == "下载":
+                    job.cancel()
             await hub.checks.close()
             await asyncio.gather(*(job for _, job in hub.tasks.values()), return_exceptions=True)
             await hub.rt.close()

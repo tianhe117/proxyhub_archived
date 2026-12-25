@@ -242,9 +242,10 @@ async def run(h, sid, sync, original, data):
         if sync:
             data["stage"] = stage = "解析"
             env, candidates = await asyncio.to_thread(parse, raw, original)
-            data["stage"] = stage = "校验"
-            items, skipped = await validate(h.rt, env, candidates)
         async with h.lock:
+            if sync:
+                data["stage"] = stage = "校验"
+                items, skipped = await validate(h.rt, env, candidates)
             data["stage"] = stage = "复核"
             if h.net.subscriptions.get(sid) != original:
                 raise Problem("订阅已变化，请刷新后重试", 409, "stale_revision")

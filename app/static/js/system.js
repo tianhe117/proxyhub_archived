@@ -1,3 +1,4 @@
+import { impact, waitTask } from "./network.js"
 import { api, redirectLogin, useRevision } from "./api.js"
 import {
   $,
@@ -94,11 +95,45 @@ export async function settings() {
       ${hint("全局生效。修改地址、状态码或超时将清空已有结果和 AUTO 计数。")}
       <div id="formError" role="alert"></div><div class="actions"><button class="primary">保存设置</button>${btn("defaults", "填入默认值")}</div></form>`,
     core: `<dl><dt>共用内核</dt><dd>Mihomo</dd><dt>当前版本</dt><dd>${esc(data.core.version || "未安装")}</dd><dt>可降级版本</dt><dd>${esc(data.core.previous_version || "无")}</dd></dl>
-      ${hint("请在停止应用后，将已核验的可执行文件放入数据目录 bin/mihomo，再启动应用。")}`,
+      <div class="actions">${!data.core.managed ? hint("请重启管理应用以使用内核管理。") : !data.core.installed ? btn("manage", "安装 Mihomo", "install", "primary") : btn("manage", "升级", "upgrade", "primary") + (data.core.previous_version ? btn("manage", "降级", "downgrade") : "<button disabled>降级</button>")}</div>
+      <p id="release" role="status"></p>`,
     account: `<dl><dt>管理员</dt><dd>${esc(data.username)}</dd></dl><div class="actions">${btn("account", "修改账号", "", "primary")}${btn("logout", "退出登录")}</div>`,
   }
   $("#page").innerHTML =
     tabs(categories, key) + `<section class="panel narrow">${title(categories[key])}${body[key]}</section>`
+  if (key === "core" && data.core.task_id) {
+    const status = $("#release")
+    document.querySelectorAll("[data-act=manage]").forEach((b) => b.disabled = true)
+    const result = await waitTask(data.core.task_id, (t) => { status.textContent = t.stage + "…" })
+    if (status.isConnected) {
+      await settings()
+      toast(result.message)
+    }
+  }
+  actions.manage = async (action, button) => {
+    const path = "/core/" + action
+    const status = $("#release")
+    status.textContent = "正在核对目标版本…"
+    let scope
+    try {
+      scope = await impact("POST", path)
+    } finally {
+      status.textContent = ""
+    }
+    if (!button.isConnected) return
+    modal(button.textContent, `<p>${esc(scope.message)}</p><p role="status"></p>`, "确认", async (_, form) => {
+      const job = await api(path, "POST", {}, scope.confirmation)
+      const result = await waitTask(job.task_id, (t) => {
+        $('[role=status]', form).textContent = t.stage + "…"
+      })
+      if (result.status !== "success") {
+        modal(result.status === "partial" ? "部分恢复" : "操作失败", `<p>${esc(result.message)}</p>`, "")
+        await settings()
+        return false
+      }
+      return result.message
+    })
+  }
   actions.account = () =>
     modal(
       "修改账号",

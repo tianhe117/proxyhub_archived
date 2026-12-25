@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request
 from pydantic import Field, ValidationError
 
 from ..models import Model, Problem
+from ..runtime import core
 from ..services import nodes, outbound, subscriptions
 from ..services.checks import Check
 from ..services.inbound import inbound
@@ -101,32 +102,62 @@ def plan(h, method, path, body):
     return new, kind, key, affected
 
 
-def confirm(h, request, method, path, body, issue=False):
+def stamp_for(h, request, method, path, body):
     actual = tuple((k, inst.alive, inst.current, inst.unknown) for k, inst in h.rt.live.items())
-    stamp = (h.sessions.get(request), method, path, body, h.revision, h.rt.epoch, actual)
+    return (h.sessions.get(request), method, path, body, h.revision, h.rt.epoch, actual)
+
+
+def confirm(h, request, method, path, body, issue=False, info=None):
+    stamp = stamp_for(h, request, method, path, body)
     if issue:
         token = secrets.token_urlsafe(24)
         h.confirmations = {k: v for k, v in h.confirmations.items() if v[0] > monotonic()}
-        h.confirmations[token] = (monotonic() + 180, stamp)
+        h.confirmations[token] = (monotonic() + 180, stamp, info)
         return token
-    expires, saved = h.confirmations.pop(request.headers.get("x-confirmation"), (0, None))
+    expires, saved, info = h.confirmations.pop(
+        request.headers.get("x-confirmation"), (0, None, None)
+    )
     if saved != stamp or expires <= monotonic():
         raise Problem("确认已过期，请刷新后重选", 409, "stale_confirmation")
+    return info
 
 
 @router.post("/impact")
 async def impact(request: Request, body: Impact):
     h = request.app.state.hub
+    info = None
+    if body.method == "POST" and body.path in {"/core/" + k for k in core.ACTIONS}:
+        action = body.path.split("/")[-1]
+        before = h.core.copy()
+        try:
+            info = await core.resolve(h, action, body.body)
+        except Problem as exc:
+            h.events.write("core", core.ACTIONS[action] + " · " + str(exc), True)
+            raise
     async with h.lock:
         h.check(request, False)
         await h.rt.observe()
-        if (
-            body.path in ("/service/stop", "/service/disconnect-all")
+        if info:
+            if before != h.core or (h.rt.binary.parent / ".rollback").exists():
+                raise Problem("内核状态已变化或需恢复，请检查后重试")
+            affected = dict(
+                inbounds=[ref(i) for i in snapshot(h)["inbounds"] if i["listening"]],
+                target_version=info[0],
+            )
+            message = f"当前 {before['version'] or '未安装'}，将{core.ACTIONS[action]}至 {info[0]}。所有 Gateway 和 Provider 的连接将中断，按原服务开关恢复。业务数据保持不变。"
+        elif (
+            body.path in ("/service/stop", "/service/disconnect-all", "/service/restart-all")
             and body.method == "POST"
             and not body.body
         ):
             affected = dict(inbounds=[ref(i) for i in snapshot(h)["inbounds"] if i["listening"]])
             message = "关闭全部用户入站，保留管理服务、Provider 和节点检测。"
+            if body.path.endswith("restart-all"):
+                message = "所有 Gateway 和 Provider 的连接将中断，保留会话和内部端口。" + (
+                    "按默认或保底节点重新启动。"
+                    if h.rt.enabled
+                    else "当前已停服，仅重启 Provider。"
+                )
             if body.path.endswith("disconnect-all"):
                 affected["outbounds"] = [ref(h.net.outs[k]) for k in h.rt.live if k > 0]
                 message = "断开全部运行中 Gateway 的已有连接，保留监听和出口，客户端可立即重连。"
@@ -146,7 +177,7 @@ async def impact(request: Request, body: Impact):
                     else "未运行，仅保存默认选择。"
                 )
         return dict(
-            confirmation=confirm(h, request, body.method, body.path, body.body, True),
+            confirmation=confirm(h, request, body.method, body.path, body.body, True, info),
             affected=affected,
             message=message,
         )
@@ -261,21 +292,55 @@ def task(h, work, total, items):
     return {"task_id": tid}
 
 
+@router.post("/core/{action}", status_code=202)
+async def core_change(
+    request: Request, action: Literal["install", "upgrade", "downgrade"], body: dict = {}
+):
+    h = request.app.state.hub
+    async with h.lock:
+        h.check(request, False)
+        if h.core_task:
+            raise Problem("已有内核任务正在执行", 409, "busy")
+        args = h, request, "POST", "/core/" + action, body
+        info = confirm(*args)
+        stamp = stamp_for(*args)
+
+        def validate():
+            h.check(request, False)
+            if stamp != stamp_for(*args):
+                raise Problem("影响范围已变化，请重新确认", 409, "stale_confirmation")
+
+        async def work(data):
+            try:
+                return await core.change(h, action, info, data, validate)
+            finally:
+                h.core_task = None
+
+        job = task(h, work, 1, [])
+        h.core_task = job["task_id"]
+        return job
+
+
 @router.post("/service/{action}", status_code=202)
 async def service(
-    request: Request, action: Literal["start", "stop", "disconnect-all"], body: Model = Model()
+    request: Request,
+    action: Literal["start", "stop", "disconnect-all", "restart-all"],
+    body: Model = Model(),
 ):
     h = request.app.state.hub
     async with h.lock:
         h.check(request, False)
         if action != "start":
             confirm(h, request, "POST", "/service/" + action, {})
-        epoch = h.rt.epoch, h.revision
+        stamp = stamp_for(h, request, "POST", action, {})
 
         async def work(data):
             async with h.lock:
-                if (h.rt.epoch, h.revision) != epoch:
+                h.check(request, False)
+                if stamp_for(h, request, "POST", action, {}) != stamp:
                     raise Problem("状态已变化，请刷新后重选", 409, "stale_confirmation")
+                if action == "restart-all":
+                    return await h.rt.restart(data)
                 if action == "disconnect-all":
                     return await h.rt.disconnect()
                 return await h.rt.service(action == "start")
@@ -492,7 +557,7 @@ async def download_subscription(
         if key in h.fetching:
             raise Problem("该订阅正在更新", 409, "busy")
         if action == "sync" and not h.core["installed"]:
-            raise Problem("同步需先预装 Mihomo 并重启应用", 503, "no_core")
+            raise Problem("同步需先安装 Mihomo", 503, "no_core")
         h.fetching.add(key)
         return task(
             h, lambda data: subscriptions.run(h, key, action == "sync", original, data), 1, []
