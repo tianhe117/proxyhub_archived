@@ -1,26 +1,32 @@
-# ProxyHub 0.4.0 · A～E
+# ProxyHub 0.5.0 · A～G
 
-正式入口在根目录。支持账号、设置、日志、五类入站、DIRECT、路由、服务开关、自建节点、人工检测、MANUAL 和手机排序切换。支持多个 HTTPS 订阅、按来源独立运行的 Provider、节点过滤和跨来源共用。E 批增加三档定时检测、AUTO 故障切换和恢复回切、类型互转及断开全部连接。Restart All、自动拉起、内核安装升级及 Compose 尚未交付。当前只使用预装的 Linux amd64 Mihomo。
+提供五类入站、多订阅与自建节点、DIRECT、MANUAL、AUTO、健康检测、路由与手机操作。0.5.0 新增共用 Mihomo 安装、升级、单次降级、Restart All 和异常退出自动恢复。数据库沿用结构 3。
 
+[独立验试](#trial) · [Ubuntu 与 Docker Compose](spec/09-deployment.md) · [F 批记录](spec/records/F.md) · [G 批记录](spec/records/G.md) · [已知问题](spec/10-issues.md)
+
+本轮验证了 Ubuntu 虚拟环境。Compose 配置已检查，当前环境缺少 Docker 引擎，容器实际构建与发布待验。不要把现有数据目录用于首次试运行。
+
+<a id="trial"></a>
+<a id="先用独立目录验试-e-批"></a>
 <a id="先用独立目录验试-d-批"></a>
 
-## 先用独立目录验试 E 批
+## 先用独立目录验试 F、G 批
 
-原服务若仍占用 8080，可以保持运行。新版代码不会替换已运行的 Python 进程，旧管理进程不会提供 AUTO 和断开全部连接。在仓库根目录运行下面的命令。只从现有目录复制内核，临时目录使用独立的数据库、账号和运行文件，管理页仅在本机 [18080 端口](http://127.0.0.1:18080/) 开放。端口已占用时换一个空闲值。退出应用前保留终端变量，重复启动同一个验试目录可检查持久化。
+原服务若仍占用 8080，可以保持运行。新版代码不会替换已运行的 Python 进程，旧进程需重启才有新版运维接口。在仓库根目录运行下面的命令。临时目录使用独立的数据库、账号和运行文件，管理页仅在本机 [18080 端口](http://127.0.0.1:18080/) 开放。端口已占用时换一个空闲值。退出应用前保留终端变量，重复启动同一个验试目录可检查持久化。
 
 ```sh
 trial=$(mktemp -d)
-install -D -m 700 "$PWD/data/bin/mihomo" "$trial/bin/mihomo"
 printf 'web: {host: 127.0.0.1, port: 18080}\n' > "$trial/config.yaml"
 .venv/bin/proxyhub --data-dir "$trial"
 ```
 
-1. 按 [初始账号](spec/01-system-requirements.md#73-认证与日志) 登录并修改密码。同步可信 HTTPS 订阅，或添加自建节点。完整同步可保留来源专用解析策略。选三个可用节点 A、B、F，最好有可区分出口。用户入站会监听所有接口，只在受控网络使用，并启用认证。
+1. 按 [初始账号](spec/01-system-requirements.md#73-认证与日志) 登录并修改密码。进入「设置 → 内核管理」安装 Mihomo。验证升级时，可在首次启动前预装已核验的较旧稳定版到临时目录 bin/mihomo，权限 700。同步可信 HTTPS 订阅，或添加自建节点。完整同步可保留来源专用解析策略。选三个可用节点 A、B、F，最好有可区分出口。用户入站会监听所有接口，只在受控网络使用，并启用认证。
 2. 桌面新建 AUTO，按 A、B、F 加入，单选 F 作保底。创建 Mixed 入站，指定空闲的 1～9999 端口并绑定。先看「当前」F。已有结果可能使它在下一轮切走。点击「检测节点」，A、B 成功后应选 A，保底仍为 F。页面每 5 秒刷新，也可手动刷新。
 3. 用 390×844 触控模拟从路由点进出站，上移 B。下一轮应选 B，调回后应选 A。手机不提供 AUTO 手动切换。桌面编辑仅改保底，进程和当前出口不立即变化。下一步前把保底改回 F。每次实际切换都应断开本出站全部旧连接，其他出站不受影响。
 4. **验证故障及回切**　用能独立停启的自建测试代理 A，保持 B、F 可用。先确认 B 成功，再暂停 A 上游。每次只测 A，等出站显示的连续失败数更新后再测一次。默认前两次保持 A，第三次转 B。恢复 A 并测成功一次，下一轮应回到 A。对照日志中的切换原因、前后节点 ID 和实际新请求。别用修改节点配置模拟故障，修改参数会清除旧结果。只有订阅或无法控制上游时，用下方隔离回归中的 `test_transfer_auto` 复现。
 5. 仪表盘先取消再确认「断开全部连接」，仅确认后各出站旧流中断，可马上重连。展开「名称与类型」转 MANUAL，检查成员、顺序、绑定保留，默认是原保底。改回 AUTO 从保底启动。停止服务后入站关闭，节点仍按备用或未编组周期检测。
-6. 退出用 Ctrl+C。重跑上方最后一行，检查启动从保底开始、结果和计数重建。验试目录含敏感配置和订阅原文，结束后仅清理本次临时目录，不要上传。
+6. 确认 Restart All 后检查停服状态保持、Provider 运行、Gateway 为 0。启动服务，重试 Restart All，核对原会话、默认或保底选择和真实访问。设置中有新版时可升级，确认实际版本和恢复结果。降级只回退一次，之后按钮禁用。无新版时保留当前服务。
+7. 退出用 Ctrl+C。重跑上方最后一行，检查启动从保底开始、结果和计数重建。验试目录含敏感配置和订阅原文，结束后仅清理本次临时目录，不要上传。
 
 默认当前、备用、未编组分别等 15、60、300 秒首次检测。人工检测不改变定时计划。每 5 秒只读取各节点最新结果，同一个失败不会重复累计。可在设置把三档暂调至 10 秒加快观察，外网节点多时注意流量。停服不会停止检测，完全退出才停止。
 
@@ -65,13 +71,12 @@ curl --noproxy '' --proxy socks5h://127.0.0.1:7890 "$TARGET"
 
 ## 其他环境从源码安装
 
-Linux amd64、Python 3.12+、venv、pip。准备只供服务账号使用的独立目录，避免复制 history/data。没有内核可先登录和维护基础配置。内核获取和校验见 [04 §3.1](spec/04-mihomo-verification.md#31-复现)，本轮目标为 v1.19.36。将已验证的可执行文件路径放在 MIHOMO 环境变量中。
+Linux amd64、Python 3.12+、venv、pip。准备只供服务账号使用的独立目录，避免复制 history/data。首次登录在设置中安装内核。手工预装和离线测试所需的内核获取与校验见 [04 §3.1](spec/04-mihomo-verification.md#31-复现)。
 
 ```sh
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -e .
 install -d -m 700 data data/bin
-install -m 700 "$MIHOMO" data/bin/mihomo
 .venv/bin/proxyhub --data-dir "$PWD/data"
 ```
 
@@ -84,15 +89,18 @@ install -m 700 "$MIHOMO" data/bin/mihomo
 .venv/bin/python -m playwright install chromium --only-shell
 ```
 
+在 build/tools 下准备已验证的 v1.19.36 和 v1.19.35，或替换命令中的两个只读路径。可从 [旧版官方发布](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.35) 获取 mihomo-linux-amd64-compatible-v1.19.35.gz，压缩包 SHA-256 应为 `798912cbd19709af3851cfa774870c60750f6475d78dbf3379b56c68cd81ed6f`。先校验后解压，使文件可执行。只跑 F 批时追加 `tests/test_maintenance.py tests/test_web.py::test_core_management`。
+
 本次工作区已装好测试包和浏览器。当前机器在临时目录提供 Chromium 动态库，可在运行下一段前执行 `export LD_LIBRARY_PATH=/tmp/ph-dev/deps/usr/lib/x86_64-linux-gnu FONTCONFIG_FILE=/tmp/ph-fonts.conf`。其他机器有正常系统依赖时跳过此设置。
 
 ```sh
 unshare -Urn sh -ec '
   ip link set lo up
-  export MIHOMO="$PWD/data/bin/mihomo" WEB_TEST=1
+  export MIHOMO="$PWD/build/tools/mihomo" WEB_TEST=1
+  export MIHOMO_OLD="$PWD/build/tools/mihomo-1.19.35"
   .venv/bin/python -m pytest -q
 '
 .venv/bin/ruff check app tests/*.py
 ```
 
-自动测试只读上述内核文件，每项使用新临时目录和临时进程。未设置 MIHOMO 或 WEB_TEST 时相应集成用例会跳过。结果与限制见 [A](spec/records/A.md)、[B](spec/records/B.md)、[C](spec/records/C.md)、[D](spec/records/D.md)、[E](spec/records/E.md)。只跑 E 批时追加 `tests/test_auto.py tests/test_web.py::test_mobile_auto tests/test_web.py::test_fold_during_checks tests/test_subscriptions.py::test_migration`。只跑 D 批时在上方 pytest 命令末尾追加 `tests/test_subscriptions.py tests/test_web.py::test_subscriptions tests/test_web.py::test_static_files_before_backend_restart`。[04 的已知风险](spec/04-mihomo-verification.md#36-udp-遗留项) 仍适用。内部端口不发布，避免其他本机服务占用它们。
+自动测试只读上述内核文件，每项使用新临时目录和临时进程。未设置 MIHOMO、MIHOMO_OLD 或 WEB_TEST 时相应集成用例会跳过。结果与限制见 [A](spec/records/A.md)、[B](spec/records/B.md)、[C](spec/records/C.md)、[D](spec/records/D.md)、[E](spec/records/E.md)。只跑 E 批时追加 `tests/test_auto.py tests/test_web.py::test_mobile_auto tests/test_web.py::test_fold_during_checks tests/test_subscriptions.py::test_migration`。只跑 D 批时在上方 pytest 命令末尾追加 `tests/test_subscriptions.py tests/test_web.py::test_subscriptions tests/test_web.py::test_static_files_before_backend_restart`。[04 的已知风险](spec/04-mihomo-verification.md#36-udp-遗留项) 仍适用。内部端口不发布，避免其他本机服务占用它们。

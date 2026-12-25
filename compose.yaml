@@ -1,0 +1,18 @@
+services:
+  proxyhub:
+    build: .
+    platform: linux/amd64
+    user: "${PROXYHUB_UID:-1000}:${PROXYHUB_GID:-1000}"
+    init: true
+    stop_grace_period: 2m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: ${PROXYHUB_DATA:-./data}
+        target: /data
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:8080:8080/tcp"
