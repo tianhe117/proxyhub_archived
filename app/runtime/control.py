@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import json
 from contextlib import suppress
 
@@ -8,7 +9,7 @@ from ..models import Problem
 from ..services.auto import align
 from . import core
 from .mihomo import Gateway, Instance, check_config, gateway, pooled_gateway, provider, reclaim
-from .ports import LOOP, Allocator, can_bind, owned
+from .ports import LOOP, Allocator, owned, probe_bind
 
 
 # Positive IDs are Gateways. Provider self is 0, subscription N is -N.
@@ -203,11 +204,23 @@ class Runtime:
             for proto in ["tcp", "udp"] if li.get("udp") else ["tcp"]:
                 if any(i.alive and (host, port, proto) in i.sockets for i in self.live.values()):
                     continue
-                if not can_bind(host, port, proto):
+                try:
+                    probe_bind(host, port, proto)
+                except OSError as exc:
                     name = li["name"].replace("in", "入站 #").replace("node", "节点 #")
+                    endpoint = f"{name} 端口 {port}/{proto.upper()}"
+                    if exc.errno == errno.EADDRINUSE:
+                        raise Problem(f"{endpoint} 已被占用", 409, "port_conflict") from None
+                    if exc.errno in (errno.EACCES, errno.EPERM):
+                        hint = (
+                            "请改用 1024～9999 的空闲端口" if port < 1024 else "请检查系统端口权限"
+                        )
+                        raise Problem(
+                            f"{endpoint} 监听权限不足，{hint}", 409, "port_permission"
+                        ) from None
                     raise Problem(
-                        f"{name} 端口 {port}/{proto.upper()} 已被占用", 409, "port_conflict"
-                    )
+                        f"{endpoint} 无法监听，请检查系统网络和资源限制", 503, "bind_failed"
+                    ) from None
 
     async def prepare(self, key, config):
         self.precheck(config)

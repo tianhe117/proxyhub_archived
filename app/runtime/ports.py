@@ -9,17 +9,22 @@ LOOP = "127.0.0.1"
 ANY = "0.0.0.0"
 
 
-def can_bind(host, port, proto):
+def probe_bind(host, port, proto):
+    """Raise the original OS error so user-facing checks can explain the failure."""
     typ = socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
     with socket.socket(socket.AF_INET, typ) as sock:
-        try:
-            if proto == "tcp":
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.bind((host, port))
-            if proto == "tcp":
-                sock.listen()
-        except OSError:
-            return False
+        if proto == "tcp":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        if proto == "tcp":
+            sock.listen()
+
+
+def can_bind(host, port, proto):
+    try:
+        probe_bind(host, port, proto)
+    except OSError:
+        return False
     return True
 
 

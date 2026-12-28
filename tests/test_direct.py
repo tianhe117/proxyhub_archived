@@ -150,3 +150,44 @@ def test_change_udp_conflict(core, client):
         udp.bind(("0.0.0.0", 7891))
         assert "UDP" in save(c, "/inbounds/1", dict(options={"udp": True}), "PATCH", 409)["message"]
         assert c.app.state.hub.rt.live[1].proc.pid == pid
+
+
+def test_route_bind_errors(core, client, monkeypatch):
+    import errno
+
+    c = client
+    save(c, "/inbounds", dict(name="existing", port=8888))
+    save(c, "/routes/1", dict(outbound_id=1), "PUT")
+    gateway = c.app.state.hub.rt.live[1]
+    save(
+        c,
+        "/inbounds",
+        dict(
+            name="new", protocol="shadowsocks", port=888, options={"password": secrets.token_hex()}
+        ),
+    )
+    original = socket.socket.bind
+    for number, code, status in [
+        (errno.EACCES, "port_permission", 409),
+        (errno.EPERM, "port_permission", 409),
+        (errno.EADDRINUSE, "port_conflict", 409),
+        (errno.ENOBUFS, "bind_failed", 503),
+    ]:
+
+        def fail(sock, address):
+            if address == ("0.0.0.0", 888):
+                raise OSError(number, "private OS detail")
+            return original(sock, address)
+
+        with monkeypatch.context() as m:
+            m.setattr(socket.socket, "bind", fail)
+            error = save(c, "/routes/2", dict(outbound_id=1), "PUT", status)
+        assert error["code"] == code and "888/TCP" in error["message"]
+        assert ("占用" in error["message"]) == (number == errno.EADDRINUSE)
+        assert "private OS detail" not in error["message"]
+        if code == "port_permission":
+            assert "权限不足" in error["message"] and "1024～9999" in error["message"]
+        assert gateway.alive and c.get("/api/inbounds/2").json()["outbound_id"] is None
+    save(c, "/inbounds/2", dict(port=8889), "PATCH")
+    save(c, "/routes/2", dict(outbound_id=1), "PUT")
+    assert c.get("/api/inbounds/2").json()["listening"]
