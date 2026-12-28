@@ -81,6 +81,23 @@ button.primary {
 button.primary:hover {
   background: #104836;
 }
+button.exit-program {
+  color: #af3f34;
+  border-color: #c7766d;
+}
+button.exit-program:hover {
+  background: #fff0ed;
+}
+aside[hidden] {
+  display: none;
+}
+aside[hidden] + main {
+  margin: 0;
+}
+aside[hidden] + main .panel {
+  margin: 12vh auto 0;
+  max-width: 460px;
+}
 button.danger {
   background: #af3f34;
   color: white;

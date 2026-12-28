@@ -11,7 +11,7 @@
 | HTTP | 含义 |
 |---|---|
 | 200、201 | 查询、更新、删除或新建成功。操作结果仍须读取 status |
-| 202 | 已受理，返回 task_id。轮询 GET /tasks/{id}，禁止自动重复提交 |
+| 202 | 已受理。退出程序直接返回 exiting，其他操作返回 task_id。轮询 GET /tasks/{id}，禁止自动重复提交 |
 | 401、403 | 未登录或会话失效、来源或防伪校验失败 |
 | 404、409 | 对象或任务不存在、引用冲突、确认过期、端口冲突或运行条件变化 |
 | 422 | 参数、订阅或节点校验失败，返回对应字段或条目位置 |
@@ -43,7 +43,7 @@ dashboard 额外返回 inbounds、outbounds、nodes、subscriptions 脱敏快照
 | GET /session | 无 | username、csrf_token |
 | POST /logout | 无 | status，清除 Cookie |
 | PUT /account | username、current_password、new_password、confirm_password | 验证当前密码和两次新密码。失败 422，原会话保留。成功返回 status 和 login_required=true |
-| GET /settings | 无 | revision、管理状态、Web 监听、守护及 AUTO 周期、health、core、username |
+| GET /settings | 无 | revision、管理状态、Web 监听、守护及 AUTO 周期、health、core、username、can_exit（管理进程支持页面退出时为 true） |
 | PUT /settings/health | 完整八项，见下例 | 新 revision、实际 health、清除结果的节点数及重置计数的出站 ID。非法字段整次拒绝 |
 | GET /logs | 可选 type、q、before_id、limit。默认最近 100 条 | items 按事件 ID 倒序，含 id、time、type、message、对象 ID。返回匹配总数 total 和 next_before_id |
 | GET /logs/download | 无筛选 | text/plain 附件，包含当前保留的全部脱敏日志，失败返回 JSON |
@@ -150,6 +150,7 @@ DIRECT 只读。MANUAL 切换前 /impact 返回目标和所有受影响入站。
 
 | 方法与路径 | 输入及结果 |
 |---|---|
+| POST /system/exit | 空对象。先对同路径 POST /impact，提交一次性 X-Confirmation。校验登录、来源、防伪令牌和确认范围。202 返回 status=exiting，不创建轮询任务。重启后旧会话失效 |
 | POST /service/{action} | start、stop、restart-all、disconnect-all。除 start 外先确认范围。202，终态含服务开关、实际实例数、失败对象及原因 |
 | GET /core | installed、version、previous_version、可用操作和当前任务 ID |
 | POST /core/{action} | install、upgrade、downgrade。安装或升级可指定 target_version，省略时解析发布目标。降级限唯一上一版。确认时固定目标及影响，202 返回任务 ID |

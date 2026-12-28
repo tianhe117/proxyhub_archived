@@ -15,6 +15,7 @@ const renderers = {
   outbounds: network,
 }
 async function render() {
+  if (!$("#page")) return
   if (mobile.matches && !phonePages.includes(page)) return location.replace("/outbounds")
   try {
     await renderers[page]()

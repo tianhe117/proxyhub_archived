@@ -10,6 +10,7 @@ import {
   date,
   time,
   actions,
+  dialog,
   modal,
   toast,
   tabs,
@@ -90,7 +91,8 @@ export async function settings() {
     hash = location.hash.slice(1)
   const key = Object.hasOwn(categories, hash) ? hash : "settings"
   const body = {
-    settings: `<dl><dt>管理服务</dt><dd>在线</dd><dt>Web 监听</dt><dd>${esc(data.web.host)}:${data.web.port}</dd><dt>进程守护间隔</dt><dd>${data.supervisor_interval} 秒</dd><dt>AUTO 判断周期</dt><dd>${data.auto_interval} 秒（固定）</dd></dl>${hint("Web 监听地址仅通过配置文件修改，重启管理服务后生效。")}`,
+    settings: `<dl><dt>管理服务</dt><dd>在线</dd><dt>Web 监听</dt><dd>${esc(data.web.host)}:${data.web.port}</dd><dt>进程守护间隔</dt><dd>${data.supervisor_interval} 秒</dd><dt>AUTO 判断周期</dt><dd>${data.auto_interval} 秒（固定）</dd></dl>${hint("Web 监听地址仅通过配置文件修改，重启管理服务后生效。")}
+      ${data.can_exit ? btn("exitProgram", "退出程序", "", "exit-program") : ""}`,
     health: `<form id="health">${field("url", "检测地址", s.url, "url")}<div class="pair">${params.map(([k, text, min, max]) => field(k, text, s[k], "number", `required min="${min}" ${max ? "max=" + max : ""}`)).join("")}</div>
       ${hint("全局生效。修改地址、状态码或超时将清空已有结果和 AUTO 计数。")}
       <div id="formError" role="alert"></div><div class="actions"><button class="primary">保存设置</button>${btn("defaults", "填入默认值")}</div></form>`,
@@ -133,6 +135,27 @@ export async function settings() {
       }
       return result.message
     })
+  }
+  actions.exitProgram = async (_, button) => {
+    const path = "/system/exit"
+    const scope = await impact("POST", path)
+    if (!button.isConnected) return
+    modal(
+      "确认退出程序？",
+      `<p>${esc(scope.message)}</p>${hint("使用本项目 Docker Compose 配置时，Docker 会自动重启容器。直接运行程序时需手动启动。")}`,
+      "确认退出",
+      async () => {
+        await api(path, "POST", {}, scope.confirmation)
+        dialog.close()
+        $("aside").hidden = true
+        $("main").innerHTML = `<section class="panel narrow" role="status">
+          <h1>退出请求已受理</h1>
+          ${hint("请等待程序重新启动。如果直接运行程序，请先手动启动。")}
+          <a href="/login">重新登录 →</a>
+        </section>`
+        return false
+      },
+    )
   }
   actions.account = () =>
     modal(

@@ -22,6 +22,7 @@ def browser(tmp_path):
         sock.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
         server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
+        app.state.hub.server = server
         thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         thread.start()
         try:
@@ -634,3 +635,39 @@ def test_core_management(releases, browser):
     click("restart-all", "Provider")
     expect(p.locator("#toast")).to_contain_text("v1.19.35")
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+
+@pytest.mark.parametrize("width", [1366, 390])
+def test_exit_program(browser, width):
+    p = browser(width)
+    signin(p)
+    p.goto("/settings")
+    button = p.get_by_role("button", name="退出程序", exact=True)
+    requests = []
+    p.on(
+        "request",
+        lambda req: requests.append(req.url) if req.url.endswith("/system/exit") else None,
+    )
+    button.click()
+    modal = p.locator("dialog")
+    for text in [
+        "确认退出程序？",
+        "全部代理连接",
+        "默认开启服务",
+        "重新登录",
+        "Docker",
+        "手动启动",
+    ]:
+        expect(modal).to_contain_text(text)
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    modal.get_by_text("取消").click()
+    expect(modal).not_to_be_visible()
+    assert not requests
+    button.click()
+    with p.expect_response("**/system/exit") as result:
+        modal.get_by_text("确认退出", exact=True).click()
+    assert result.value.status == 202
+    expect(p.locator("main")).to_contain_text("退出请求已受理")
+    expect(p.locator('a[href="/login"]')).to_be_visible()
+    expect(button).to_have_count(0)
+    assert len(requests) == 1

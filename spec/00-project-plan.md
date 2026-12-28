@@ -1,6 +1,6 @@
 # 00 ProxyHub 多内核版项目计划
 
-**当前阶段**　正式程序 0.5.0，F 批开发自测完成，G 批联调与 Ubuntu 虚拟环境复现通过。联合回归 75 项通过，无跳过。Dockerfile、Compose 和配置解析已完成，Docker 引擎不可用，T19 容器实测受阻。等待用户独立验试反馈。见 [独立验试](../README.md#trial)、[F 运行维护](records/F.md)、[G 联合回归](records/G.md)。
+**当前阶段**　正式程序 0.5.0，F 批开发自测完成，G 批联调与 Ubuntu 虚拟环境复现通过。2026-12-28 增加设置页「退出程序」，分组全量回归 80 项通过，无跳过。Dockerfile、Compose 和配置解析已完成，Docker 引擎不可用，T19 容器实测受阻。等待用户独立验试反馈。见 [独立验试](../README.md#trial)、[F 运行维护](records/F.md)、[G 联合回归](records/G.md)。
 
 **问题跟踪**　[10 问题清单](10-issues.md) 记录端口保护在受限环境的风险、UDP 间歇问题和 Docker 验证条件。
 

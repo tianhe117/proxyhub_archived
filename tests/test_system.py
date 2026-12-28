@@ -127,3 +127,65 @@ def test_missing_database(tmp_path):
     with pytest.raises(RuntimeError, match="缺少数据库"), application(tmp_path):
         pass
     assert not path.exists()
+
+
+def test_exit_guards(client):
+    from types import SimpleNamespace
+
+    from conftest import save
+
+    c = client
+    hub = c.app.state.hub
+    hub.server = SimpleNamespace(should_exit=False)
+    path = "/system/exit"
+    args = dict(path=path, method="POST")
+    assert (
+        c.post("/api" + path, json={}, headers={"Origin": "https://invalid.test"}).status_code
+        == 403
+    )
+    assert c.post("/api" + path, json={}, headers={"X-CSRF-Token": "bad"}).status_code == 403
+    save(c, path, status=409)
+    token = save(c, "/impact", args)["confirmation"]
+    save(c, "/inbounds", dict(name="entry", port=7890))
+    assert c.post("/api" + path, json={}, headers={"X-Confirmation": token}).status_code == 409
+    token = save(c, "/impact", args)["confirmation"]
+    assert (
+        c.post("/api/service/stop", json={}, headers={"X-Confirmation": token}).status_code == 409
+    )
+    assert not hub.server.should_exit
+    c.cookies.clear()
+    assert c.post("/api" + path, json={}).status_code == 401
+    assert not hub.server.should_exit
+
+
+def test_exit_during_sync(tmp_path, core, monkeypatch):
+    import asyncio
+    from threading import Event
+    from types import SimpleNamespace
+
+    from conftest import save
+
+    from app.services import subscriptions
+
+    started, cancelled = Event(), Event()
+
+    async def slow_fetch(*args):
+        started.set()
+        try:
+            await asyncio.sleep(15)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    monkeypatch.setattr(subscriptions, "fetch", slow_fetch)
+    with application(tmp_path) as app, TestClient(app) as client:
+        h = app.state.hub
+        h.server = SimpleNamespace(should_exit=False)
+        c = login(client)
+        save(c, "/subscriptions", dict(name="test", url="https://example.invalid/"))
+        save(c, "/subscriptions/1/sync")
+        assert started.wait(3)
+        result = save(c, "/system/exit", {}, confirm=True, status=202)
+        assert result == {"status": "exiting"} and h.server.should_exit
+        assert c.post("/api/system/exit", json={}).status_code == 503
+    assert cancelled.is_set() and not h.sessions.tokens

@@ -59,7 +59,7 @@ export function modal(name, body, submit, callback, wide = false) {
   dialog.className = wide ? "wide" : ""
   dialog.innerHTML = `<form method="post" autocomplete="off"><header class="line"><h2 id="title">${esc(name)}</h2><button aria-label="关闭" type="button" data-act="close">×</button></header>
     <div class="body">${body}</div>
-    <footer><div id="error" role="alert"></div><div class="actions">${btn("close", submit ? "取消" : "关闭")}${submit ? `<button class="${submit === "删除" ? "danger" : "primary"}">${submit}</button>` : ""}</div></footer></form>`
+    <footer><div id="error" role="alert"></div><div class="actions">${btn("close", submit ? "取消" : "关闭")}${submit ? `<button class="${["删除", "确认退出"].includes(submit) ? "danger" : "primary"}">${submit}</button>` : ""}</div></footer></form>`
   if (!dialog.open) dialog.showModal()
   const form = $("form", dialog)
   form.onsubmit = async (e) => {

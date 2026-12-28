@@ -73,6 +73,7 @@ async def settings(request: Request):
     return dict(
         revision=h.revision,
         online=True,
+        can_exit=h.server is not None,
         web=h.config.web,
         supervisor_interval=h.config.supervisor.interval,
         auto_interval=INTERVAL,

@@ -42,6 +42,8 @@ class Hub:
         self.events = Events(root / "logs")
         self.lock = asyncio.Lock()
         self.revision = secrets.randbits(44)
+        self.server = None
+        self.exiting = False
         self.core_task = None
         self.core = dict(managed=True, installed=False, version=None, previous_version=None)
         self.results = {}
@@ -55,6 +57,8 @@ class Hub:
         self.confirmations = {}
 
     def check(self, request, version=True):
+        if self.exiting:
+            raise Problem("程序正在退出", 503, "exiting")
         if not self.sessions.get(request):
             raise Problem("请重新登录", 401, "unauthorized")
         if version and request.headers.get("if-match", "").strip('"') != str(self.revision):
@@ -70,9 +74,9 @@ def create_app(hub):
         try:
             yield
         finally:
-            if hub.core_task:
-                data, job = hub.tasks[hub.core_task]
-                if data["stage"] == "下载":
+            # Cancel probes and network downloads, never interrupt a commit or core swap.
+            for data, job in hub.tasks.values():
+                if data["kind"] == "checks" or data["stage"] in ("下载", "刷新"):
                     job.cancel()
             await hub.checks.close()
             await asyncio.gather(*(job for _, job in hub.tasks.values()), return_exceptions=True)
@@ -90,6 +94,8 @@ def create_app(hub):
         path = request.url.path
         csrf = hub.sessions.get(request)
         if path.startswith("/api/"):
+            if hub.exiting:
+                return JSONResponse({"message": "程序正在退出", "code": "exiting"}, 503)
             login = path == "/api/login"
             if not login and not csrf:
                 return JSONResponse({"message": "请重新登录", "code": "unauthorized"}, 401)
@@ -182,7 +188,12 @@ def main():
     try:
         with application(args.data_dir) as app:
             web = app.state.hub.config.web
-            uvicorn.run(app, host=web.host, port=web.port, access_log=False, proxy_headers=False)
+            config = uvicorn.Config(
+                app, host=web.host, port=web.port, access_log=False, proxy_headers=False
+            )
+            server = uvicorn.Server(config)
+            app.state.hub.server = server
+            server.run()
     except (RuntimeError, OSError) as exc:
         parser.exit(1, f"无法启动 ProxyHub，{exc}\n")
 

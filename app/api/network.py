@@ -136,6 +136,14 @@ async def impact(request: Request, body: Impact):
             raise
     async with h.lock:
         h.check(request, False)
+        if body.path == "/system/exit" and body.method == "POST" and not body.body:
+            if h.server is None:
+                raise Problem("当前管理进程不支持从页面退出", 503, "unsupported")
+            return dict(
+                confirmation=confirm(h, request, "POST", body.path, {}, True),
+                affected=dict(inbounds=[]),
+                message="全部代理连接将中断，所有内核和管理程序将退出。已保存的配置会保留。再次启动时默认开启服务，所有用户需重新登录。",
+            )
         await h.rt.observe()
         if info:
             if before != h.core or (h.rt.binary.parent / ".rollback").exists():
@@ -269,10 +277,30 @@ async def change(request: Request, body: dict = {}):
         )
 
 
-def task(h, work, total, items):
+@router.post("/system/exit", status_code=202)
+async def exit_program(request: Request, body: Model = Model()):
+    h = request.app.state.hub
+    async with h.lock:
+        h.check(request, False)
+        confirm(h, request, "POST", "/system/exit", {})
+        h.events.write("system", "管理员确认退出程序")
+        h.exiting = True
+        # Uvicorn drains the current response before running lifespan cleanup.
+        h.server.should_exit = True
+        return dict(status="exiting")
+
+
+def task(h, work, total, items, *, kind=None):
     tid = secrets.token_urlsafe(16)
     data = dict(
-        id=tid, status="queued", stage="排队", total=total, completed=0, items=items, result=None
+        id=tid,
+        kind=kind,
+        status="queued",
+        stage="排队",
+        total=total,
+        completed=0,
+        items=items,
+        result=None,
     )
 
     async def run():
@@ -460,7 +488,13 @@ async def checks(request: Request, body: Check):
         ids = body.resolve(h.net)
         if not any(h.rt.valid(k) for k in ids):
             raise Problem("所选节点的 Provider 不可用", 503, "no_provider")
-        return task(h, h.checks.batch, len(ids), [dict(node_id=k, status="queued") for k in ids])
+        return task(
+            h,
+            h.checks.batch,
+            len(ids),
+            [dict(node_id=k, status="queued") for k in ids],
+            kind="checks",
+        )
 
 
 class Subscription(Model):
