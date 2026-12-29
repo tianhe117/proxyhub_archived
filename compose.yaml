@@ -3,13 +3,7 @@ services:
     build: .
     image: proxyhub:0.5.0
     container_name: proxyhub
-    platform: linux/amd64
-    user: "0:0"
-    init: true
-    stop_grace_period: 2m
     restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
     environment:
       TZ: Asia/Shanghai
     ports:
