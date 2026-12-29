@@ -72,7 +72,7 @@ curl --noproxy '' --proxy socks5h://127.0.0.1:7890 "$TARGET"
 
 ## 其他环境从源码安装
 
-Linux amd64、Python 3.12+、venv、pip。准备只供服务账号使用的独立目录，避免复制 history/data。首次登录在设置中安装内核。手工预装和离线测试所需的内核获取与校验见 [04 §3.1](04-mihomo-verification.md#31-复现)。
+Linux amd64、Python 3.12+、venv、pip。准备一个仅供服务账号使用的空目录。首次登录在设置中安装内核。手工预装和离线测试所需的内核获取与校验见 [04 §3.1](04-mihomo-verification.md#31-复现)。
 
 ```sh
 python3.12 -m venv .venv
