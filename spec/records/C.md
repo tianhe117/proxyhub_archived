@@ -8,7 +8,7 @@ Ubuntu 26.04 x86_64，Python 3.12.16 venv，Mihomo Meta v1.19.36 linux amd64。�
 
 浏览器为 Playwright 1.66.1 自带 Chromium headless。桌面 1366×960 键鼠，手机 390×844 触控模拟，另测 1251/1250、1051/1050、901/900、681/680。核对 02 出站页桌面和手机配图、展开区、当前行、按钮位置及底部导航。桌面与手机使用不同登录会话。
 
-按 [README 自动回归](../../README.md#自动回归) 在仓库根目录执行。最终 `pytest -q` 为 **30 passed，0 skipped，91.10 秒**，含 A、B 回归与命令行验收。测试框架提示 Starlette TestClient 今后将变更 HTTPX 支持，1 条弃用警告。Ruff 检查与格式检查通过，wheel 构建成功，抽查 schema、模板、脚本、图标均入包。所有测试服务已结束，验试目录中仅预置内核。
+按 [自动回归](../verification.md#自动回归) 在仓库根目录执行。最终 `pytest -q` 为 **30 passed，0 skipped，91.10 秒**，含 A、B 回归与命令行验收。测试框架提示 Starlette TestClient 今后将变更 HTTPX 支持，1 条弃用警告。Ruff 检查与格式检查通过，wheel 构建成功，抽查 schema、模板、脚本、图标均入包。所有测试服务已结束，验试目录中仅预置内核。
 
 ## 开发自测
 

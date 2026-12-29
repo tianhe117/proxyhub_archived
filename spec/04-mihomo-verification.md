@@ -83,6 +83,6 @@ unshare -Urn sh -ec 'ip link set lo up; python3 -u tests/verification/run.py "$1
 
 ### 3.7 D 批正式程序复测
 
-2026-12-25，Mihomo v1.19.36。按 [README](../README.md#自动回归) 的隔离环境运行 `tests/test_subscriptions.py::test_dns_and_shared_nodes`。同名、同域名、同端口的节点分别按域名策略与节点专用上游查询，两台本地 DNS 都收到请求。Gateway 的 TCP 和 UDP 分别收到 AA 与 BB。只改甲的 DNS 后，原入口从 A 变为 B，甲的旧 TCP 中断，乙的长连接仍为 B。停止甲 Provider 后相应出站阻断，重新应用原解析环境恢复 A。
+2026-12-25，Mihomo v1.19.36。按 [自动回归](verification.md#自动回归) 的隔离环境运行 `tests/test_subscriptions.py::test_dns_and_shared_nodes`。同名、同域名、同端口的节点分别按域名策略与节点专用上游查询，两台本地 DNS 都收到请求。Gateway 的 TCP 和 UDP 分别收到 AA 与 BB。只改甲的 DNS 后，原入口从 A 变为 B，甲的旧 TCP 中断，乙的长连接仍为 B。停止甲 Provider 后相应出站阻断，重新应用原解析环境恢复 A。
 
 外网另测两个临时订阅。第一个订阅依靠 nameserver-policy 解析节点域名，未导入 DNS 监听。样本域名在系统与该 Provider 中均返回 A 记录，结果无交集。同样三个节点仅用系统 DNS 时人工 HTTPS 检测 0/3，通过订阅 Provider 时 3/3。第二个来源未携带 DNS，独立运行。不要把系统能解析域名当作解析正确的证据。详见 [D 批记录](records/D.md)，§3.4～3.6 风险保留。

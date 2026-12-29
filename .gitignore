@@ -9,3 +9,6 @@ dist/
 *.py[cod]
 
 /trial-data/
+
+/docker-compose.override.yml
+/.env
