@@ -38,7 +38,7 @@ tests/                       自动化测试及已有 verification/ 验证脚本
 spec/                        需求、设计及验收记录
 pyproject.toml               项目元数据、依赖及资源声明
 Dockerfile                   单容器镜像
-docker-compose.yml                 容器部署
+compose.yaml                 容器部署
 README.md                    安装与使用入口
 ```
 

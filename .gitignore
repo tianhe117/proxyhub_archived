@@ -11,4 +11,5 @@ dist/
 /trial-data/
 
 /docker-compose.override.yml
+/compose.override.yaml
 /.env

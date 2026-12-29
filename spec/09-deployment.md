@@ -10,11 +10,15 @@
 
 ## 2. Docker Compose
 
-安装 Docker 和 Compose 插件后，按 [README](../README.md#docker-compose-部署) 操作。容器以 root 运行，镜像仅复制 requirements.txt 安装依赖。app 目录只读挂载，数据目录默认从 ./data 挂载到 /data。独立试用可在启动前设置 `export PROXYHUB_DATA="$PWD/trial-data"`，后续命令保持相同环境。
+安装 Docker 和 Compose 2.24.4 或更高版本，按 [README](../README.md#docker-compose-部署) 操作。容器以 root 运行，镜像仅复制 requirements.txt 安装依赖。项目根目录挂载到 /app，数据目录默认从 ./data 挂载到 /data。独立试用可在启动前设置 `export PROXYHUB_DATA="$PWD/trial-data"`，后续命令保持相同环境。
 
-默认只发布 127.0.0.1:8080/tcp。在 docker-compose.override.yml 中配置入站映射。比如宿主机为 192.168.1.20，需提供启用 UDP 的 Mixed 入站时，在 ports 下配置以下两项，并执行 `docker compose up -d` 使发布配置生效。
+默认向所有网卡发布管理端口。需要限制管理访问或发布入站时，复制 compose.override.example.yaml 为 compose.override.yaml。以下示例将管理页面限制在本机，并为局域网发布启用 UDP 的 Mixed 入站。修改后执行 `docker compose up -d proxyhub`。
 
 ```yaml
+services:
+  proxyhub:
+    ports: !override
+      - "127.0.0.1:8080:8080"
       - "192.168.1.20:7890:7890/tcp"
       - "192.168.1.20:7890:7890/udp"
 ```

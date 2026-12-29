@@ -1,6 +1,8 @@
 services:
   proxyhub:
     build: .
+    image: proxyhub:0.5.0
+    container_name: proxyhub
     platform: linux/amd64
     user: "0:0"
     init: true
@@ -8,9 +10,10 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    volumes:
-      - ./app:/opt/proxyhub/app:ro
-      - ${PROXYHUB_DATA:-./data}:/data
-    # 入站映射放在 docker-compose.override.yml
+    environment:
+      TZ: Asia/Shanghai
     ports:
-      - "127.0.0.1:8080:8080/tcp"
+      - "8080:8080"
+    volumes:
+      - .:/app
+      - ${PROXYHUB_DATA:-./data}:/data
